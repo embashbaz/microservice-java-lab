@@ -1,0 +1,44 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: food-delivery-monolith
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/food_delivery_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+app:
+  jwt:
+    # Development-only default. Override with the JWT_SECRET environment variable (min. 32 characters).
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-0123456789abcdef}
+    expiration-ms: 86400000
+  notification:
+    # Simulated latency of the email/SMS provider, in milliseconds.
+    simulated-delay-ms: 400
+  seed:
+    enabled: true
+    # Password given to every seeded demo account (see README).
+    default-password: ${SEED_PASSWORD:Password123!}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.fooddelivery: INFO
