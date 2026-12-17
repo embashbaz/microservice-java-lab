@@ -200,34 +200,15 @@ public class OrderService {
     // ---------------------------------------------------------------- remote calls
 
     private CustomerDto fetchCustomer(Long id) {
-        try {
-            return customerClient.getCustomer(id);
-        } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Customer not found with id " + id);
-        } catch (FeignException e) {
-            log.warn("customer-service call failed: {}", e.getMessage());
-            throw new ServiceUnavailableException("Customer service is unavailable. Please try again later.");
-        }
+        return customerClient.getCustomer(id);
     }
 
     private RestaurantDto fetchRestaurant(Long id) {
-        try {
-            return restaurantClient.getRestaurant(id);
-        } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Restaurant not found with id " + id);
-        } catch (FeignException e) {
-            log.warn("restaurant-service call failed: {}", e.getMessage());
-            throw new ServiceUnavailableException("Restaurant service is unavailable. Please try again later.");
-        }
+        return restaurantClient.getRestaurant(id);
     }
 
     private List<MenuItemDto> fetchMenu(Long restaurantId) {
-        try {
-            return restaurantClient.getMenu(restaurantId);
-        } catch (FeignException e) {
-            log.warn("restaurant-service call failed: {}", e.getMessage());
-            throw new ServiceUnavailableException("Restaurant service is unavailable. Please try again later.");
-        }
+        return restaurantClient.getMenu(restaurantId);
     }
 
     // ---------------------------------------------------------------- helpers

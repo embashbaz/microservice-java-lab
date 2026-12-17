@@ -11,7 +11,7 @@ import java.util.List;
  * because they are called service-to-service, sometimes with no end user (Phase 6: a RabbitMQ
  * consumer has no JWT). The API gateway does not route /internal/**, so clients cannot reach them.
  */
-@FeignClient(name = "customer-service")
+@FeignClient(name = "customer-service", fallbackFactory = CustomerClientFallbackFactory.class)
 public interface CustomerClient {
 
     @GetMapping("/internal/drivers")

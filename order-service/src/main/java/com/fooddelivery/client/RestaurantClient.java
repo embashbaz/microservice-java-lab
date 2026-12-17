@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.List;
 
-@FeignClient(name = "restaurant-service")
+@FeignClient(name = "restaurant-service", fallbackFactory = RestaurantClientFallbackFactory.class)
 public interface RestaurantClient {
 
     @GetMapping("/api/restaurants/{id}")

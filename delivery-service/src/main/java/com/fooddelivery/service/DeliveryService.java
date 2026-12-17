@@ -172,27 +172,11 @@ public class DeliveryService {
     // ---------------------------------------------------------------- remote calls
 
     private OrderDto fetchOrder(Long orderId) {
-        try {
-            return orderClient.getOrder(orderId);
-        } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Order not found with id " + orderId);
-        } catch (FeignException.Forbidden e) {
-            throw new AccessDeniedException("Not allowed to read order " + orderId);
-        } catch (FeignException e) {
-            log.warn("order-service call failed: {}", e.getMessage());
-            throw new ServiceUnavailableException("Order service is unavailable. Please try again later.");
-        }
+        return orderClient.getOrder(orderId);
     }
 
     private DriverDto fetchDriver(Long driverId) {
-        try {
-            return customerClient.getDriver(driverId);
-        } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Driver not found with id " + driverId);
-        } catch (FeignException e) {
-            log.warn("customer-service call failed: {}", e.getMessage());
-            throw new ServiceUnavailableException("Customer service is unavailable. Please try again later.");
-        }
+        return customerClient.getDriver(driverId);
     }
 
     /**
@@ -200,14 +184,7 @@ public class DeliveryService {
      * the delivery is still created, as PENDING, and an admin can assign a driver later.
      */
     private Optional<DriverDto> findAvailableDriver() {
-        List<DriverDto> drivers;
-        try {
-            drivers = customerClient.getDrivers();
-        } catch (FeignException e) {
-            log.warn("Could not load drivers from customer-service, delivery stays PENDING: {}", e.getMessage());
-            return Optional.empty();
-        }
-        return drivers.stream()
+        return customerClient.getDrivers().stream()
                 .filter(driver -> deliveryRepository.countByDriverIdAndStatusIn(driver.id(), ACTIVE_STATUSES) == 0)
                 .findFirst();
     }
