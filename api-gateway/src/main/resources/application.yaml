@@ -1,0 +1,67 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            # Must come FIRST: routes are checked top to bottom, and the general
+            # order route below would otherwise match POST /api/orders too.
+            - id: order-placement
+              uri: lb://order-service
+              predicates:
+                - Path=/api/orders
+                - Method=POST
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1     # tokens added per second
+                    redis-rate-limiter.burstCapacity: 5     # bucket size
+                    redis-rate-limiter.requestedTokens: 1   # cost of one request
+                    key-resolver: "#{@userKeyResolver}"     # rate limit per user (File 6)
+
+            - id: customer-service
+              uri: lb://customer-service
+              predicates:
+                - Path=/api/customers/**
+
+            - id: restaurant-service
+              uri: lb://restaurant-service
+              predicates:
+                - Path=/api/restaurants/**
+
+            - id: order-service
+              uri: lb://order-service
+              predicates:
+                - Path=/api/orders/**
+
+            - id: delivery-service
+              uri: lb://delivery-service
+              predicates:
+                - Path=/api/deliveries/**
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-0123456789abcdef}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    gateway:
+      access: unrestricted

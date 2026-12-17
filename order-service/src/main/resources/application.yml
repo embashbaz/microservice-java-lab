@@ -15,11 +15,26 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        default-requeue-rejected: false   # a failed message is NOT put back in the queue...
+        retry:
+          enabled: true                   # ...instead, retry inside the consumer:
+          max-attempts: 3                 # 3 tries in total
+          initial-interval: 1000ms        # wait 1 s, then 2 s
+          multiplier: 2.0
 
 app:
   jwt:
     # Must be the same secret customer-service uses to sign tokens.
     secret: ${JWT_SECRET:dev-only-secret-change-me-please-0123456789abcdef}
+  notification:
+    simulated-delay-ms: 400
 
 eureka:
   client:

@@ -8,6 +8,8 @@ import com.fooddelivery.client.RestaurantDto;
 import com.fooddelivery.dto.OrderItemRequest;
 import com.fooddelivery.dto.OrderResponse;
 import com.fooddelivery.dto.PlaceOrderRequest;
+import com.fooddelivery.event.OrderCancelledEvent;
+import com.fooddelivery.event.OrderPlacedEvent;
 import com.fooddelivery.exception.BadRequestException;
 import com.fooddelivery.exception.ResourceNotFoundException;
 import com.fooddelivery.exception.ServiceUnavailableException;
@@ -19,6 +21,7 @@ import com.fooddelivery.security.AuthenticatedUser;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -26,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +51,8 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final CustomerClient customerClient;
     private final RestaurantClient restaurantClient;
+
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Not @Transactional on purpose: the three remote calls happen first, without holding a
@@ -117,8 +123,11 @@ public class OrderService {
 
         Order saved = orderRepository.save(order);
 
-        // Phase 6: publish OrderPlacedEvent here. It replaces the monolith's synchronous
-        // deliveryService.createDeliveryForOrder(...) and the two notification calls (~1200 ms).
+        eventPublisher.publishEvent(new OrderPlacedEvent(
+                saved.getId(), saved.getCustomerId(), saved.getCustomerName(),
+                saved.getRestaurantId(), saved.getRestaurantName(), saved.getRestaurantOwnerId(),
+                saved.getPickupAddress(), saved.getDeliveryAddress(), saved.getTotalAmount(),
+                saved.getItems().size(), Instant.now()));
 
         log.info("Order #{} placed in {} ms", saved.getId(), System.currentTimeMillis() - start);
         return OrderResponse.from(saved);
@@ -183,7 +192,8 @@ public class OrderService {
             throw new BadRequestException("Order can no longer be cancelled (status: " + order.getStatus() + ")");
         }
         order.setStatus(OrderStatus.CANCELLED);
-        // Phase 6: publish OrderCancelledEvent here; delivery-service cancels its delivery when it receives it.
+        eventPublisher.publishEvent(new OrderCancelledEvent(
+                order.getId(), order.getCustomerId(), order.getRestaurantOwnerId(), Instant.now()));
         return OrderResponse.from(order);
     }
 
@@ -237,5 +247,27 @@ public class OrderService {
         if (!currentUser.isAdmin() && !isCustomer && !isRestaurantOwner) {
             throw new AccessDeniedException("Not allowed to view this order");
         }
+    }
+
+    /**
+     * Keeps the order in step with its delivery. The monolith's DeliveryService wrote to the
+     * orders table directly; now order-service updates its own data when it hears the event.
+     * Idempotent: a duplicate or out-of-date event changes nothing.
+     */
+    @Transactional
+    public void applyDeliveryStatus(Long orderId, String deliveryStatus) {
+        Order order = findOrder(orderId);   // unknown order -> exception -> retries -> DLQ
+        OrderStatus target = switch (deliveryStatus) {
+            case "PICKED_UP" -> OrderStatus.OUT_FOR_DELIVERY;
+            case "DELIVERED" -> OrderStatus.DELIVERED;
+            default -> null;
+        };
+        if (target == null || order.getStatus() == OrderStatus.CANCELLED
+                || order.getStatus().ordinal() >= target.ordinal()) {
+            log.info("Ignoring delivery status {} for order #{} (order is {})",
+                    deliveryStatus, orderId, order.getStatus());
+            return;
+        }
+        order.setStatus(target);
     }
 }
