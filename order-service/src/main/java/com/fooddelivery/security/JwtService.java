@@ -1,0 +1,43 @@
+package com.fooddelivery.security;
+
+import com.fooddelivery.model.Role;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+
+/**
+ * Verifies JWTs issued by customer-service. This service never issues tokens itself,
+ * so only the parsing half of the monolith's JwtService is kept.
+ */
+@Service
+public class JwtService {
+
+    private static final String CLAIM_USER_ID = "userId";
+    private static final String CLAIM_ROLE = "role";
+
+    private final SecretKey key;
+
+    public JwtService(@Value("${app.jwt.secret}") String secret) {
+        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Returns the user described by the token, or empty when the token is invalid or expired. */
+    public Optional<AuthenticatedUser> parse(String token) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            return Optional.of(new AuthenticatedUser(
+                    claims.get(CLAIM_USER_ID, Long.class),
+                    claims.getSubject(),
+                    Role.valueOf(claims.get(CLAIM_ROLE, String.class))));
+        } catch (JwtException | IllegalArgumentException ex) {
+            return Optional.empty();
+        }
+    }
+}

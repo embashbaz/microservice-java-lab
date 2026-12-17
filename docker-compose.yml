@@ -1,20 +1,143 @@
+# Settings shared by the four business services (a YAML "anchor": defined once, reused below).
+x-service-env: &service-env
+  SPRING_PROFILES_ACTIVE: docker
+  DB_USERNAME: ${DB_USERNAME}
+  DB_PASSWORD: ${DB_PASSWORD}
+  JWT_SECRET: ${JWT_SECRET}
+  RABBITMQ_USER: ${RABBITMQ_USER}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+
+x-spring-healthcheck: &spring-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 40s        # Spring needs time to start; failures during this period don't count
+
 services:
+  # ─────────────── Infrastructure ───────────────
   postgres:
     image: postgres:16-alpine
-    container_name: food-delivery-postgres
+    container_name: fd-postgres
     environment:
-      POSTGRES_DB: food_delivery_db
-      POSTGRES_USER: ${DB_USERNAME:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     ports:
-      - "${DB_PORT:-5433}:5432"
+      - "5433:5432"        # only so you can inspect the databases from your Mac
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d food_delivery_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: fd-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "15672:15672"      # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: fd-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ─────────────── Service discovery ───────────────
+  eureka-server:
+    build: ./eureka-server
+    container_name: fd-eureka
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8761:8761"        # dashboard
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8761/"]
+      <<: *spring-healthcheck
+
+  # ─────────────── Business services ───────────────
+  customer-service:
+    build: ./customer-service
+    container_name: fd-customer-service
+    environment: *service-env
+    depends_on:
+      postgres:      { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/liveness"]
+      <<: *spring-healthcheck
+    restart: on-failure
+
+  restaurant-service:
+    build: ./restaurant-service
+    container_name: fd-restaurant-service
+    environment: *service-env
+    depends_on:
+      postgres:      { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8082/actuator/health/liveness"]
+      <<: *spring-healthcheck
+    restart: on-failure
+
+  order-service:
+    build: ./order-service
+    container_name: fd-order-service
+    environment: *service-env
+    depends_on:
+      postgres:      { condition: service_healthy }
+      rabbitmq:      { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health/liveness"]
+      <<: *spring-healthcheck
+    restart: on-failure
+
+  delivery-service:
+    build: ./delivery-service
+    container_name: fd-delivery-service
+    environment: *service-env
+    depends_on:
+      postgres:      { condition: service_healthy }
+      rabbitmq:      { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8084/actuator/health/liveness"]
+      <<: *spring-healthcheck
+    restart: on-failure
+
+  # ─────────────── Single entry point ───────────────
+  api-gateway:
+    build: ./api-gateway
+    container_name: fd-api-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8080:8080"        # the ONLY application port published to your Mac
+    depends_on:
+      redis:              { condition: service_healthy }
+      eureka-server:      { condition: service_healthy }
+      customer-service:   { condition: service_healthy }
+      restaurant-service: { condition: service_healthy }
+      order-service:      { condition: service_healthy }
+      delivery-service:   { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health/liveness"]
+      <<: *spring-healthcheck
+    restart: on-failure
 
 volumes:
   postgres_data:

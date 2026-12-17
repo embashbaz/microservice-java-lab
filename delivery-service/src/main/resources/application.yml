@@ -1,0 +1,95 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: delivery-service           # the name this service registers under in Eureka
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/delivery_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        default-requeue-rejected: false   # a failed message is NOT put back in the queue...
+        retry:
+          enabled: true                   # ...instead, retry inside the consumer:
+          max-attempts: 3                 # 3 tries in total
+          initial-interval: 1000ms        # wait 1 s, then 2 s
+          multiplier: 2.0
+
+app:
+  jwt:
+    # Must be the same secret customer-service uses to sign tokens.
+    secret: ${JWT_SECRET:dev-only-secret-change-me-please-0123456789abcdef}
+  notification:
+    simulated-delay-ms: 400
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+
+spring.cloud.openfeign:
+  client:
+    config:
+      default:
+        connect-timeout: 2000      # ms; fail fast instead of hanging when a service is down
+        read-timeout: 5000
+  circuitbreaker:
+    enabled: true                 # wrap every Feign client method in a circuit breaker
+    client:
+      config:
+        default:
+          connect-timeout: 2000
+          read-timeout: 5000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,circuitbreakerevents
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.fooddelivery: INFO
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:                                    # applies to every breaker
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10                   # judge the last 10 calls
+        minimum-number-of-calls: 5                # ...but only once there are at least 5
+        failure-rate-threshold: 50                # ≥ 50% failed → OPEN
+        wait-duration-in-open-state: 10s          # stay OPEN for 10 s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true           # show state in /actuator/health
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException   # 4xx are not failures (see below)
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: 5s                      # see the gotcha below
